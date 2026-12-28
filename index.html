@@ -84,33 +84,33 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 /* === MOBILE FIX === */
 html{height:auto}
 body{
-  overflow-x:hidden;
-  -webkit-tap-highlight-color:transparent;
-  padding:12px;
-  padding-left:calc(12px + env(safe-area-inset-left,0px));
-  padding-right:calc(12px + env(safe-area-inset-right,0px));
-  padding-top:calc(12px + env(safe-area-inset-top,0px));
-  padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));
+overflow-x:hidden;
+-webkit-tap-highlight-color:transparent;
+padding:12px;
+padding-left:calc(12px + env(safe-area-inset-left,0px));
+padding-right:calc(12px + env(safe-area-inset-right,0px));
+padding-top:calc(12px + env(safe-area-inset-top,0px));
+padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));
 }
 button,.btn,.option,.decade-block,.link-number{
-  touch-action:manipulation;
+touch-action:manipulation;
 }
 @media(max-width:600px){
-  .card{padding:14px}
-  .grid{grid-template-columns:1fr}
-  .container{max-width:100%}
-  select,input[type=number],input[type=text]{font-size:16px}
-  input[type=checkbox]{width:22px;height:22px}
-  .btn{padding:10px 16px;font-size:.95em}
-  .option{padding:12px;font-size:.95em}
-  .question-text{font-size:1.05em}
-  h1{font-size:1.4em}
-  h2{font-size:1.1em}
-  .toast{
-    left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));
-    max-width:none;
-  }
-  .stat-row{padding:6px 0;font-size:.9em}
+.card{padding:14px}
+.grid{grid-template-columns:1fr}
+.container{max-width:100%}
+select,input[type=number],input[type=text]{font-size:16px}
+input[type=checkbox]{width:22px;height:22px}
+.btn{padding:10px 16px;font-size:.95em}
+.option{padding:12px;font-size:.95em}
+.question-text{font-size:1.05em}
+h1{font-size:1.4em}
+h2{font-size:1.1em}
+.toast{
+left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));
+max-width:none;
+}
+.stat-row{padding:6px 0;font-size:.9em}
 }
 </style>
 </head>
@@ -279,8 +279,9 @@ const FILMS = (function () {
 const DEBUG = false;
 const HAS_COMPOSER = FILMS.some(f => (f.c || "").trim() !== "");
 const MAIN_ROLES = new Set(["режиссер-постановщик", "режиссер", "реж.", "реж.-постановщик", ""]);
-const isMain = r => MAIN_ROLES.has((r||"").toLowerCase());
-const makeKey = (f, k) => `${k}|${f.d}|${f.y}|${f.t}|${f.r}|${f.n}`;
+const normRole = r => (r || "").trim().toLowerCase().replaceAll("ё", "е");
+const isMain = r => MAIN_ROLES.has(normRole(r));
+const makeKey = (f, k) => `${k}|${f.d}|${f.y}|${f.t}|${f.c || ""}|${f.r}`;
 const shuffle = a => { const b=[...a]; for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];} return b; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
@@ -294,17 +295,28 @@ const MODES = {
   composers: KINDS_COMPOSER,
   both: KINDS_ALL,
 };
+
 // LocalStorage
 const LS_H = "kino_history", LS_G = "kino_games", LS_C = "kino_catalog_prefs";
 const loadH = () => { try { return JSON.parse(localStorage.getItem(LS_H) || "{}"); } catch { return {}; } };
-const saveH = h => localStorage.setItem(LS_H, JSON.stringify(h));
+const saveH = h => { try { localStorage.setItem(LS_H, JSON.stringify(h)); } catch(e){ console.error("Save H failed", e); } };
 const loadG = () => { try { return JSON.parse(localStorage.getItem(LS_G) || "[]"); } catch { return []; } };
-const saveG = g => localStorage.setItem(LS_G, JSON.stringify(g));
+const saveG = g => { try { localStorage.setItem(LS_G, JSON.stringify(g)); } catch(e){ console.error("Save G failed", e); } };
 const loadC = () => { try { return JSON.parse(localStorage.getItem(LS_C) || "{}"); } catch { return {}; } };
-const saveC = p => localStorage.setItem(LS_C, JSON.stringify(p));
+const saveC = p => { try { localStorage.setItem(LS_C, JSON.stringify(p)); } catch(e){ console.error("Save C failed", e); } };
+
 const scoreOf = g => (g.answers || []).filter(a => a && a.ok).length;
 
-// === Человеко-читаемые заголовки для вопросов ===
+let answerTimer = null;
+let gameGeneration = 0;
+
+function cancelAnswerTimer() {
+  if (answerTimer !== null) {
+    clearTimeout(answerTimer);
+    answerTimer = null;
+  }
+}
+
 function qHeadline(q, plain) {
   const e = plain ? (s => String(s ?? "")) : esc;
   const year = q.year;
@@ -327,16 +339,13 @@ function qKindTag(k) {
   return "";
 }
 
-// === ГЛОБАЛЬНАЯ ВЫБОРКА «ТОЛЬКО ГЛАВНЫЙ» ===
 let mainOnly = false;
 const scopeFilms = () => mainOnly ? FILMS.filter(f => isMain(f.r)) : FILMS;
-
 function countQuestions(films, kinds) {
   let n = 0;
   for (const f of films) for (const k of kinds) if (kindAvailable(f, k)) n++;
   return n;
 }
-
 function scopeStats(films) {
   const h = loadH();
   let total = 0, answered = 0, ok = 0, bad = 0;
@@ -356,7 +365,6 @@ function scopeStats(films) {
   }
   return { total, answered, ok, bad, perKind };
 }
-
 function setMainOnly(v) {
   mainOnly = !!v;
   const ca = $("cat-answers");
@@ -390,7 +398,6 @@ let protocolReturn = "screen-saved";
 let trash = null;
 let catalogLimit = 100;
 
-// Меню
 function updateMenu() {
   const films = scopeFilms();
   const s = scopeStats(films);
@@ -461,6 +468,7 @@ function showScreen(id) {
     if (btn) btn.style.display = "inline-block";
   }
 }
+
 function parseCustomPeriod(str) {
   if (!str) return null;
   const m = str.trim().match(/^(\d{4})\s*-\s*(\d{4})$/);
@@ -470,17 +478,27 @@ function parseCustomPeriod(str) {
   return [s, e];
 }
 
-// Игра
 function startGame() {
+  cancelAnswerTimer();
+  gameGeneration++;
+  
   const period = $("period").value;
-  const customPeriod = parseCustomPeriod($("custom-period").value);
+  const customPeriodStr = $("custom-period").value.trim();
+  let customPeriod = null;
+  if (customPeriodStr) {
+    customPeriod = parseCustomPeriod(customPeriodStr);
+    if (!customPeriod) {
+      alert("Неверный формат периода. Используйте ГГГГ-ГГГГ, например 1970-1985");
+      return;
+    }
+  }
   const role = mainOnly ? "main" : "all";
   const count = parseInt($("count").value);
   const noRep = $("no-repeat").checked;
   const shuf = $("shuffle").checked;
   const mode = $("mode").value || "directors";
   const modeKeys = MODES[mode] || KINDS_DIRECTOR;
-
+  
   let films = scopeFilms();
   if (customPeriod) {
     films = films.filter(f => f.y >= customPeriod[0] && f.y <= customPeriod[1]);
@@ -488,25 +506,37 @@ function startGame() {
     const [s,e] = period.split("-").map(Number);
     films = films.filter(f => f.y>=s && f.y<=e);
   }
+  
   const history = noRep ? loadH() : {};
   const allT = [...new Set(films.map(f=>f.t))];
   const allD = [...new Set(films.map(f=>f.d))];
   const allC = [...new Set(films.filter(f=>f.c).map(f=>f.c))];
+  
   const cands = [];
   for (const f of films) {
     for (const k of modeKeys) {
       if (!kindAvailable(f, k)) continue;
       const key = makeKey(f, k);
       if (noRep && key in history) continue;
-      cands.push({f, k, key});
+      
+      let correct, distractors;
+      if (k === "title") { correct = f.t; distractors = allT; }
+      else if (k === "director") { correct = f.d; distractors = allD; }
+      else if (k === "composer") { correct = f.c; distractors = allC; }
+      else { correct = f.t; distractors = allT; }
+      
+      const d = distractors.filter(x => x !== correct);
+      if (d.length >= 3) {
+        cands.push({f, k, key, correct, distractors: d});
+      }
     }
   }
-  // Режим «Обе»: по одному вопросу на фильм, чтобы не было дублей
+  
   let pool;
   if (mode === "both") {
     const byFilm = new Map();
     for (const c of cands) {
-      const fid = c.f.t + "|" + c.f.y;
+      const fid = c.f.d + "|" + c.f.y + "|" + c.f.t;
       if (!byFilm.has(fid)) byFilm.set(fid, []);
       byFilm.get(fid).push(c);
     }
@@ -516,25 +546,22 @@ function startGame() {
   } else {
     pool = shuf ? shuffle(cands) : cands;
   }
-
+  
   const questions = [];
   for (const c of pool) {
     if (count > 0 && questions.length >= count) break;
-    const {f,k,key} = c;
-    let correct, distractors, prompt;
+    const {f, k, key, correct, distractors} = c;
+    let prompt;
     if (k === "title") {
-      correct = f.t; distractors = allT;
       prompt = `<b>Режиссёр:</b> ${esc(f.d)}\n<b>Год:</b> ${f.y}`;
     } else if (k === "director") {
-      correct = f.d; distractors = allD;
       prompt = `<b>Фильм:</b> «${esc(f.t)}»\n<b>Год:</b> ${f.y}`;
     } else if (k === "composer") {
-      correct = f.c; distractors = allC;
       prompt = `<b>Фильм:</b> «${esc(f.t)}»\n<b>Год:</b> ${f.y}`;
-    } else { // composer_title
-      correct = f.t; distractors = allT;
+    } else {
       prompt = `<b>Композитор:</b> ${esc(f.c)}\n<b>Год:</b> ${f.y}`;
     }
+    
     const extras = [];
     if (!isComposerKind(k) && f.r && !isMain(f.r)) extras.push(`<span style="color:#888">Роль: ${esc(f.r)}</span>`);
     if (f.f) extras.push(`<span style="color:#888">Формат: ${esc(f.f)}</span>`);
@@ -543,20 +570,33 @@ function startGame() {
     if (f.n) extras.push(`<span style="color:#888">Примечание: ${esc(f.n)}</span>`);
     if (f.a) extras.push(`<span style="color:#888">Награды: ${esc(f.a)}</span>`);
     if (extras.length) prompt += "\n" + extras.join("\n");
-    const d = distractors.filter(x => x !== correct);
-    if (d.length < 3) continue;
-    const opts = shuf ? shuffle([correct, ...shuffle(d).slice(0,3)]) : [correct, ...d.slice(0,3)];
+    
+    let opts = [correct, ...distractors.slice(0,3)];
+    if (shuf) {
+      opts = shuffle(opts);
+    } else {
+      const hash = key.split('').reduce((a,c) => ((a << 5) - a) + c.charCodeAt(0), 0) >>> 0;
+      const rot = hash % 4;
+      for(let i=0; i<rot; i++) opts.push(opts.shift());
+    }
+    
     questions.push({
       key, k, prompt, opts, correct, year: f.y, title: f.t,
       director: f.d, composer: f.c || "",
     });
   }
+  
   if (!questions.length) {
     alert(mode === "composers" && !HAS_COMPOSER
       ? "В данных нет композиторов — режим «Композиторы» недоступен."
       : "Нет доступных вопросов! Снимите 'Не повторять', смените режим или сбросьте историю.");
     return;
   }
+  
+  if (count > 0 && questions.length < count) {
+    showToast(`⚠️ Найдено только ${questions.length} вопросов из запрошенных ${count}. Проверьте фильтры или режим.`);
+  }
+  
   state = {
     q: questions, idx: 0, score: 0,
     answers: new Array(questions.length).fill(null),
@@ -572,52 +612,92 @@ function startGame() {
 function renderQ() {
   const q = state.q[state.idx];
   if (!q) return endGame();
-  // ИСПРАВЛЕНО: innerHTML вместо textContent
+  
   $("q-counter").innerHTML = `Вопрос ${state.idx+1}/${state.q.length} ${qKindTag(q.k)}`;
-  $("q-score").textContent = `Счёт: ${state.score}/${state.idx}`;
+  const answeredCount = state.answers.filter(Boolean).length;
+  $("q-score").textContent = `Счёт: ${state.score}/${answeredCount}`;
   $("progress").style.width = `${(state.idx/state.q.length)*100}%`;
   $("q-text").innerHTML = q.prompt;
   $("btn-back").style.display = state.idx > 0 ? "inline-block" : "none";
   const canGoForward = state.idx < state.q.length - 1 && state.answers[state.idx] !== null;
   $("btn-forward").style.display = canGoForward ? "inline-block" : "none";
+  
   const cont = $("q-options");
   cont.innerHTML = "";
   const prevAnswer = state.answers[state.idx];
+  
   q.opts.forEach((opt, i) => {
     const b = document.createElement("button");
     b.className = "option";
-    if (prevAnswer !== null && prevAnswer.chosen === opt) b.classList.add("selected");
+    if (prevAnswer !== null) {
+      b.disabled = true;
+      if (prevAnswer.chosen === opt) b.classList.add(prevAnswer.ok ? "correct" : "wrong");
+      else if (opt === q.correct) b.classList.add("correct");
+    } else {
+      b.onclick = () => answer(i);
+    }
     b.textContent = `${i+1}. ${opt}`;
-    b.onclick = () => answer(i);
     cont.appendChild(b);
   });
 }
 
 function answer(i) {
-  const q = state.q[state.idx];
-  const btns = document.querySelectorAll(".option");
-  btns.forEach(b => b.classList.add("disabled"));
+  const questionIndex = state.idx;
+  const q = state.q[questionIndex];
+  if (!q || state.answers[questionIndex] || answerTimer !== null) return;
+
+  const btns = document.querySelectorAll("#q-options .option");
+  btns.forEach(b => { b.disabled = true; });
+
   const ok = q.opts[i] === q.correct;
-  const prev = state.answers[state.idx];
+  const prev = state.answers[questionIndex];
   if (prev) { if (prev.ok) state.score--; }
   if (ok) state.score++;
+  
   btns[i].classList.add(ok ? "correct" : "wrong");
-  if (!ok) btns[q.opts.indexOf(q.correct)].classList.add("correct");
-  state.answers[state.idx] = { chosen: q.opts[i], ok, q };
-  const h = loadH();
-  h[q.key] = ok ? 1 : 0;
-  saveH(h);
-  setTimeout(() => {
-    if (state.idx < state.q.length - 1) { state.idx++; renderQ(); }
-    else endGame();
+  if (!ok) {
+    const correctIdx = q.opts.indexOf(q.correct);
+    if (correctIdx !== -1) btns[correctIdx].classList.add("correct");
+  }
+  
+  state.answers[questionIndex] = { chosen: q.opts[i], ok, q };
+  
+  try {
+    const h = loadH();
+    h[q.key] = ok ? 1 : 0;
+    saveH(h);
+  } catch (e) {
+    console.error("Failed to save history", e);
+  }
+
+  const generation = gameGeneration;
+  answerTimer = setTimeout(() => {
+    answerTimer = null;
+    if (generation !== gameGeneration) return;
+    if (state.idx !== questionIndex) return;
+    if (!state.q[questionIndex] || state.q[questionIndex].key !== q.key) return;
+
+    if (questionIndex < state.q.length - 1) {
+      state.idx = questionIndex + 1;
+      renderQ();
+    } else {
+      endGame();
+    }
   }, 1000);
 }
-function goBack() { if (state.idx > 0) { state.idx--; renderQ(); } }
+
+function goBack() { 
+  cancelAnswerTimer();
+  if (state.idx > 0) { state.idx--; renderQ(); } 
+}
+
 function goForward() {
+  cancelAnswerTimer();
   if (state.idx < state.q.length - 1 && state.answers[state.idx] !== null) { state.idx++; renderQ(); }
 }
 
 function endGame() {
+  cancelAnswerTimer();
   if (!state.originalSession) {
     state.originalSession = {
       q: state.q.map(q => ({...q})),
@@ -626,18 +706,16 @@ function endGame() {
       period: state.period, role: state.role, mode: state.mode,
       start: state.start, originalId: state.originalId
     };
-  } else {
-    state.originalSession.answers = state.originalSession.answers.map(orig => {
-      if (!orig) return null;
-      const cur = state.answers.find(a => a && a.q && a.q.key === orig.q.key);
-      return cur || orig;
-    });
-    state.originalSession.score = state.originalSession.answers.filter(a => a && a.ok).length;
   }
+  
+  const isRetry = !!state.originalSession && state.q.length < state.originalSession.q.length;
+  const title = isRetry ? "🏁 Итоги (Работа над ошибками)" : "🏁 Итоги";
+  
   const dur = Math.round((Date.now()-state.start)/1000);
   const tot = state.q.length, pct = tot ? (state.score/tot*100).toFixed(0) : 0;
   $("res-summary").innerHTML = `
-    <div class="stat-row"><span>Всего:</span><b>${tot}</b></div>
+    <h3 style="text-align:center; margin-bottom:15px; color:var(--accent);">${title}</h3>
+    <div class="stat-row"><span>Всего в раунде:</span><b>${tot}</b></div>
     <div class="stat-row"><span>Верно:</span><b style="color:var(--green)">${state.score}</b></div>
     <div class="stat-row"><span>Неверно:</span><b style="color:var(--red)">${tot-state.score}</b></div>
     <div class="stat-row"><span>Точность:</span><b>${pct}%</b></div>
@@ -669,6 +747,8 @@ function retryMistakes() {
       start: state.start, originalId: state.originalId
     };
   }
+  cancelAnswerTimer();
+  gameGeneration++;
   state = {
     q: mistakes, idx: 0, score: 0,
     answers: new Array(mistakes.length).fill(null),
@@ -681,24 +761,31 @@ function retryMistakes() {
   renderQ();
 }
 
-// === СОХРАНЕНИЕ В АРХИВ ===
 function saveToArchive(completed) {
   const games = loadG();
-  const gameId = state.originalId || "game_"+Date.now();
+  if (!state.originalId) {
+    state.originalId = "game_" + Date.now();
+  }
+  const gameId = state.originalId;
+  
   let questionsSource, answersSource, scoreSource;
   if (state.originalSession) {
     questionsSource = state.originalSession.q;
+    const retryingKeys = new Set(state.q.map(q => q.key));
     answersSource = state.originalSession.answers.map(origAns => {
       if (!origAns) return null;
-      const cur = state.answers.find(a => a && a.q && a.q.key === origAns.q.key);
-      return cur || origAns;
+      if (!retryingKeys.has(origAns.q.key)) return origAns;
+      return state.answers.find(a => a && a.q && a.q.key === origAns.q.key) || null;
     });
     scoreSource = answersSource.filter(a => a && a.ok).length;
+    completed = answersSource.every(a => a !== null);
   } else {
     questionsSource = state.q;
     answersSource = state.answers;
     scoreSource = state.answers.filter(a => a && a.ok).length;
+    completed = answersSource.every(a => a !== null);
   }
+  
   const gameData = {
     id: gameId,
     ts: new Date().toISOString(),
@@ -720,17 +807,16 @@ function saveToArchive(completed) {
       c: a.q.composer || ""
     }) : null)
   };
-  if (state.originalId) {
-    const idx = games.findIndex(g => g.id === state.originalId);
-    if (idx >= 0) games[idx] = gameData;
-    else games.unshift(gameData);
-  } else {
-    games.unshift(gameData);
-  }
+  
+  const idx = games.findIndex(g => g.id === gameId);
+  if (idx >= 0) games[idx] = gameData;
+  else games.unshift(gameData);
+  
   saveG(games.slice(0, 50));
   const btn = $("btn-save-game");
   if (btn) btn.style.display = "none";
 }
+
 function saveGame() {
   saveToArchive(true);
   showToast("✅ Игра сохранена в архив!");
@@ -772,14 +858,14 @@ function loadGame(id) {
   const modeTag = g.mode === "composers" ? "🎵 Композиторы" : g.mode === "both" ? "🎬🎵 Обе" : "🎬 Режиссёры";
   $("opt-title").innerHTML = `${g.completed ? "✅" : "⏸️"} Игра ${esc(g.id)}`;
   $("opt-info").innerHTML = `
-    <div class="stat-row"><span>Дата:</span><b>${new Date(g.ts).toLocaleString("ru-RU")}</b></div>
-    <div class="stat-row"><span>Период:</span><b>${g.period && g.period !== "all" ? esc(g.period) : "Все годы"}</b></div>
-    <div class="stat-row"><span>Режим:</span><b>${modeTag}</b></div>
-    <div class="stat-row"><span>Роль:</span><b>${g.role === "main" ? "Только главные" : "Любая"}</b></div>
-    <div class="stat-row"><span>Статус:</span><span class="status-badge ${statusClass}">${status}</span></div>
-    <div class="stat-row"><span>Прогресс:</span><b>${answeredCount}/${g.total}</b></div>
-    <div class="stat-row"><span>Счёт:</span><b>${scoreOf(g)}/${g.total}</b></div>
-  `;
+<div class="stat-row"><span>Дата:</span><b>${new Date(g.ts).toLocaleString("ru-RU")}</b></div>
+<div class="stat-row"><span>Период:</span><b>${g.period && g.period !== "all" ? esc(g.period) : "Все годы"}</b></div>
+<div class="stat-row"><span>Режим:</span><b>${modeTag}</b></div>
+<div class="stat-row"><span>Роль:</span><b>${g.role === "main" ? "Только главные" : "Любая"}</b></div>
+<div class="stat-row"><span>Статус:</span><span class="status-badge ${statusClass}">${status}</span></div>
+<div class="stat-row"><span>Прогресс:</span><b>${answeredCount}/${g.total}</b></div>
+<div class="stat-row"><span>Счёт:</span><b>${scoreOf(g)}/${g.total}</b></div>
+`;
   const btnResume = $("btn-resume");
   if (g.completed || answeredCount === 0) btnResume.style.display = "none";
   else btnResume.style.display = "inline-block";
@@ -795,16 +881,19 @@ function resumeSavedGame() {
     director: q.director, composer: q.composer || ""
   }));
   const answers = new Array(questions.length).fill(null);
-  let score = 0;
   (g.answers || []).forEach(a => {
     if (!a) return;
     const q = questions.find(q => q.key === a.key);
     if (!q) return;
     answers[a.idx] = { chosen: a.chosen, ok: a.ok, q: q };
-    if (a.ok) score++;
   });
+  const score = answers.filter(a => a && a.ok).length;
+  
   let nextIdx = answers.findIndex(a => a === null);
   if (nextIdx === -1) nextIdx = questions.length - 1;
+  
+  cancelAnswerTimer();
+  gameGeneration++;
   state = {
     q: questions, idx: nextIdx, score: score,
     answers: answers,
@@ -830,6 +919,8 @@ function restartSavedGame() {
     };
   });
   const shuffled = shuffle(questions);
+  cancelAnswerTimer();
+  gameGeneration++;
   state = {
     q: shuffled, idx: 0, score: 0,
     answers: new Array(shuffled.length).fill(null),
@@ -853,6 +944,7 @@ function deleteGame(id) {
   renderSaved();
   showToast("🗑 Игра удалена", "↩️ Отменить", undoDelete);
 }
+
 function deleteAllGames() {
   const games = loadG();
   if (!games.length) { showToast("Сохранённых игр нет"); return; }
@@ -862,6 +954,7 @@ function deleteAllGames() {
   renderSaved();
   showToast(`🗑 Удалено игр: ${games.length}`, "↩️ Отменить", undoDelete);
 }
+
 function undoDelete() {
   if (!trash || !trash.length) return;
   const cur = loadG();
@@ -875,23 +968,19 @@ function undoDelete() {
   showToast(`✅ Восстановлено игр: ${n}`);
 }
 
-// === ПРОТОКОЛ СОХРАНЁННОЙ ИГРЫ ===
-function protocolAnswerMap(g) {
-  const byKey = new Map(), byIdx = new Map();
-  (g.answers || []).forEach((a, i) => {
-    if (!a) return;
-    if (a.key) byKey.set(a.key, a);
-    byIdx.set(a.idx ?? i, a);
-  });
-  return { byKey, byIdx };
-}
 function showProtocol(id, from) {
   const g = loadG().find(x => x.id === id);
   if (!g) { showToast("Игра не найдена"); return; }
   protocolGame = g;
   protocolReturn = from || "screen-saved";
   const questions = g.questions || [];
-  const { byKey, byIdx } = protocolAnswerMap(g);
+  
+  const byKey = new Map();
+  (g.answers || []).forEach((a, i) => {
+    if (!a) return;
+    if (a.key) byKey.set(a.key, a);
+  });
+  
   const total = g.total || questions.length;
   const answered = (g.answers || []).filter(Boolean).length;
   const score = scoreOf(g);
@@ -899,23 +988,23 @@ function showProtocol(id, from) {
   const statusClass = g.completed ? "status-completed" : "status-incomplete";
   const statusText = g.completed ? "✅ Завершена" : "⏸️ Не завершена";
   const modeTag = g.mode === "composers" ? "🎵 Композиторы" : g.mode === "both" ? "🎬🎵 Обе" : "🎬 Режиссёры";
+  
   $("proto-title").innerHTML = `📋 Протокол — ${esc(g.id)}`;
   $("proto-summary").innerHTML = `
-    <div class="stat-row"><span>Дата:</span><b>${new Date(g.ts).toLocaleString("ru-RU")}</b></div>
-    <div class="stat-row"><span>Период:</span><b>${g.period && g.period !== "all" ? esc(g.period) : "Все годы"}</b></div>
-    <div class="stat-row"><span>Режим:</span><b>${modeTag}</b></div>
-    <div class="stat-row"><span>Роль:</span><b>${g.role === "main" ? "Только главные" : "Любая"}</b></div>
-    <div class="stat-row"><span>Статус:</span><span class="status-badge ${statusClass}">${statusText}</span></div>
-    <div class="stat-row"><span>Прогресс:</span><b>${answered}/${total}</b></div>
-    <div class="stat-row"><span>Счёт:</span><b><span style="color:var(--green)">${score}</span> / ${total}</b></div>
-    <div class="stat-row"><span>Точность (по отвеченным):</span><b>${pct}%</b></div>
-  `;
+<div class="stat-row"><span>Дата:</span><b>${new Date(g.ts).toLocaleString("ru-RU")}</b></div>
+<div class="stat-row"><span>Период:</span><b>${g.period && g.period !== "all" ? esc(g.period) : "Все годы"}</b></div>
+<div class="stat-row"><span>Режим:</span><b>${modeTag}</b></div>
+<div class="stat-row"><span>Роль:</span><b>${g.role === "main" ? "Только главные" : "Любая"}</b></div>
+<div class="stat-row"><span>Статус:</span><span class="status-badge ${statusClass}">${statusText}</span></div>
+<div class="stat-row"><span>Прогресс:</span><b>${answered}/${total}</b></div>
+<div class="stat-row"><span>Счёт:</span><b><span style="color:var(--green)">${score}</span> / ${total}</b></div>
+<div class="stat-row"><span>Точность (по отвеченным):</span><b>${pct}%</b></div>
+`;
   const list = $("proto-list");
   list.innerHTML = "";
   if (!questions.length) list.innerHTML = "<p>В этой записи нет вопросов.</p>";
   questions.forEach((q, i) => {
-    const fb = byIdx.get(i);
-    const a = byKey.get(q.key) || (fb && fb.key === q.key ? fb : null);
+    const a = byKey.get(q.key) || (g.answers && g.answers[i] && !g.answers[i].key ? g.answers[i] : null);
     const head = qHeadline(q);
     const d = document.createElement("div");
     if (a) {
@@ -933,6 +1022,7 @@ function showProtocol(id, from) {
   if (btnBack) btnBack.textContent = protocolReturn === "screen-game-options" ? "🔙 К игре" : "🔙 К списку игр";
   showScreen("screen-protocol");
 }
+
 function showPendingProtocol() { if (pendingGame) showProtocol(pendingGame.id, "screen-game-options"); }
 function closeProtocol() {
   const back = protocolReturn || "screen-saved";
@@ -945,15 +1035,18 @@ function copyProtocol() {
   const g = protocolGame;
   if (!g) return;
   const questions = g.questions || [];
-  const { byKey, byIdx } = protocolAnswerMap(g);
+  const byKey = new Map();
+  (g.answers || []).forEach((a, i) => {
+    if (!a) return;
+    if (a.key) byKey.set(a.key, a);
+  });
   const total = g.total || questions.length;
   const answered = (g.answers || []).filter(Boolean).length;
   const score = scoreOf(g);
   const pct = answered ? Math.round(score / answered * 100) : 0;
-  let t = `🎬 Киновикторина СССР — протокол игры\nИгра: ${g.id}\nДата: ${new Date(g.ts).toLocaleString("ru-RU")}\nСтатус: ${g.completed ? "Завершена" : "Не завершена"}\nПериод: ${g.period && g.period !== "all" ? g.period : "Все годы"}\nСчёт: ${score}/${total} | Отвечено: ${answered}/${total} | Точность: ${pct}%\n\n`;
+  let t = `🎬 Киновикторина СССР — протокол игры\nИгра: ${g.id}\nДата: ${new Date(g.ts).toLocaleString("ru-RU")}\nСтатус: ${g.completed ? "Завершена" : "Не завершена"}\nПериод: ${g.period && g.period !== "all" ? g.period : "Все годы"}\nСчёт: ${score}/${total} | Отвечено: ${answered}/${total} | Точность: ${pct}%\n`;
   questions.forEach((q, i) => {
-    const fb = byIdx.get(i);
-    const a = byKey.get(q.key) || (fb && fb.key === q.key ? fb : null);
+    const a = byKey.get(q.key) || (g.answers && g.answers[i] && !g.answers[i].key ? g.answers[i] : null);
     const head = qHeadline(q, true);
     if (a) {
       t += `${i + 1}. ${a.ok ? "✔" : "✘"} ${head}\nОтвет: ${a.chosen}${!a.ok ? ` | Верно: ${a.correct ?? q.correct}` : ""}\n`;
@@ -964,17 +1057,21 @@ function copyProtocol() {
   copyText(t, "📋 Протокол скопирован!");
 }
 
-// === БАЗА ВОПРОСОВ (КАТАЛОГ, ТОЛЬКО DEBUG-СБОРКА) ===
 function openCatalog(period) {
   if (!DEBUG) return;
   const sel = $("cat-period");
   if (!sel) return;
-  const want = period || "all";
-  sel.value = want;
-  if (sel.value !== want) sel.value = "all";
+  sel.value = period || "all";
+  if (sel.value !== (period || "all")) sel.value = "all";
+  
+  const ck = $("cat-kind"); if (ck) ck.value = "all";
+  const cs = $("cat-status"); if (cs) cs.value = "all";
+  const csrch = $("cat-search"); if (csrch) csrch.value = "";
+  
   catalogLimit = 100;
   showScreen("screen-catalog");
 }
+
 function catalogRows() {
   const h = loadH();
   const rows = [];
@@ -993,6 +1090,7 @@ function catalogRows() {
   }
   return rows;
 }
+
 function filteredCatalog() {
   const period = $("cat-period").value;
   const kind = $("cat-kind").value;
@@ -1008,6 +1106,7 @@ function filteredCatalog() {
   if (search) rows = rows.filter(r => (r.t + " " + r.d + " " + (r.c||"") + " " + r.y).toLowerCase().includes(search));
   return rows;
 }
+
 function renderCatalog() {
   const cm = $("cat-main");
   if (cm) cm.checked = mainOnly;
@@ -1044,6 +1143,7 @@ function renderCatalog() {
     more.style.display = "none";
   }
 }
+
 function catalogFilterChanged() {
   catalogLimit = 100;
   const ca = $("cat-answers");
@@ -1051,6 +1151,7 @@ function catalogFilterChanged() {
   renderCatalog();
 }
 function catalogMore() { catalogLimit += 200; renderCatalog(); }
+
 function restoreCatalogPrefs() {
   const p = loadC();
   mainOnly = !!p.main;
@@ -1061,12 +1162,13 @@ function restoreCatalogPrefs() {
   const cm = $("cat-main");
   if (cm) cm.checked = mainOnly;
 }
+
 function copyCatalog() {
   const rows = filteredCatalog();
   if (!rows.length) { showToast("Список пуст"); return; }
   const showA = $("cat-answers").checked;
   const period = $("cat-period").value;
-  let t = `🎬 Киновикторина СССР — база вопросов\nПериод: ${period === "all" ? "Все годы" : period} | Только «Главный»: ${mainOnly ? "да" : "нет"} | Вопросов: ${rows.length}\n\n`;
+  let t = `🎬 Киновикторина СССР — база вопросов\nПериод: ${period === "all" ? "Все годы" : period} | Только «Главный»: ${mainOnly ? "да" : "нет"} | Вопросов: ${rows.length}\n`;
   rows.forEach((r, i) => {
     const mark = r.st === "ok" ? "✔" : r.st === "bad" ? "✘" : "–";
     const roleTag = (!isComposerKind(r.k) && !isMain(r.r)) ? ` [${r.r}]` : "";
@@ -1088,8 +1190,7 @@ function renderStats() {
   const pctC = s.answered ? (s.ok / s.answered * 100).toFixed(1) : 0;
   const clickAll = DEBUG ? ` onclick="openCatalog('all')" title="Открыть список вопросов текущей выборки"` : "";
   const linkAll = DEBUG ? `<div style="margin-top:5px;"><span class="decade-link">📚 Открыть список вопросов →</span></div>` : "";
-
-  // Разбивка по режимам
+  
   const dStats = {
     total: s.perKind.title.total + s.perKind.director.total,
     answered: s.perKind.title.answered + s.perKind.director.answered,
@@ -1102,7 +1203,7 @@ function renderStats() {
   };
   const dPct = dStats.total ? (dStats.ok/dStats.answered*100) : 0;
   const cPct = cStats.total ? (cStats.ok/Math.max(cStats.answered,1)*100) : 0;
-
+  
   let html = `<div class="decade-block${DEBUG ? " clickable" : ""}"${clickAll}>
 <h3>Общий прогресс</h3>
 <div class="stat-row"><span>Отвечено:</span><b>${s.answered} / ${s.total}</b></div>
@@ -1110,8 +1211,7 @@ function renderStats() {
 <div style="font-size:0.85em; color:var(--gray); margin-top:5px;">Точность: <span style="color:var(--green)">${s.ok} верно</span>, <span style="color:var(--red)">${s.bad} неверно</span> (${pctC}%)</div>
 ${linkAll}
 </div>`;
-
-  // Разбивка 🎬 / 🎵
+  
   if (cStats.total > 0) {
     html += `<h3 style="margin-top:15px;">По режимам</h3>
 <div class="decade-block">
@@ -1125,7 +1225,7 @@ ${linkAll}
 <div style="font-size:0.85em; color:var(--gray); margin-top:5px;">Точность: ${cStats.ok} верно (${cStats.answered ? cPct.toFixed(1) : 0}%)</div>
 </div>`;
   }
-
+  
   if (!years.length) {
     html += `<p style="margin-top:15px;">В текущей выборке нет фильмов.</p>`;
   } else {
@@ -1173,6 +1273,7 @@ function resetHistory() {
 }
 
 function quitGame() {
+  cancelAnswerTimer();
   const answered = state.answers.filter(Boolean).length;
   if (answered === 0) {
     if (confirm("Выйти? Прогресс будет потерян.")) showScreen("screen-menu");
@@ -1206,6 +1307,7 @@ function legacyCopy(t, done) {
   ta.remove();
   if (ok) done(); else showToast("Не удалось скопировать");
 }
+
 function copyText(t, okMsg) {
   const done = () => showToast(okMsg || "Скопировано!");
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1214,6 +1316,7 @@ function copyText(t, okMsg) {
     legacyCopy(t, done);
   }
 }
+
 function showToast(msg, actionLabel, actionFn) {
   document.querySelectorAll(".toast").forEach(el => el.remove());
   const t = document.createElement("div");
@@ -1235,7 +1338,7 @@ function showToast(msg, actionLabel, actionFn) {
 document.addEventListener("keydown", e => {
   if (!document.getElementById("screen-game").classList.contains("hidden")) {
     if (e.key>="1" && e.key<="4") {
-      const btns = document.querySelectorAll(".option:not(.disabled)");
+      const btns = document.querySelectorAll("#q-options .option:not(.disabled)");
       if (btns[parseInt(e.key)-1]) btns[parseInt(e.key)-1].click();
     } else if (e.key.toLowerCase()==="q") quitGame();
     else if (e.key==="ArrowLeft" && state.idx > 0) goBack();
@@ -1243,7 +1346,6 @@ document.addEventListener("keydown", e => {
   }
 });
 
-// Инициализация
 restoreCatalogPrefs();
 if (!HAS_COMPOSER) {
   const modeSel = $("mode");
